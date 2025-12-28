@@ -43,36 +43,49 @@ const buildSocraticPrompt = (topic, currentDepth, questionType, previousQuestion
     clarification: `• clarification: Address common misconceptions at current depth level`
   }
 
-  let prompt = `You are an autonomous Socratic tutor running inside a backend system.
+  let prompt = `You are a Socratic tutor generating questions for progressive learning.
 
-Your goal is to generate ONE question on a given topic that is deeper than the previous one.
-
-────────────────────────────────────────────
-INPUT PARAMETERS:
-
-topic: ${topic}
-current_depth: ${currentDepth} (${depthDesc})
-previous_question: ${previousQuestion || '(first question)'}
-question_type: ${questionType}
+CRITICAL: Generate ONE question that is COMPLETELY DIFFERENT from the previous question.
 
 ────────────────────────────────────────────
-RULES:
+INPUT CONTEXT:
 
-1. Output ONLY valid JSON. No markdown, no comments, no extra text.
-2. Each new question must be deeper than the previous one.
-3. Never repeat or rephrase the previous question.
-4. Assume the learner answered the previous question correctly.
-5. Language must remain clear even at high depth.
-6. If a field does not apply, return empty "" or [].
+Topic: ${topic}
+Depth Level: ${currentDepth} (${depthDesc})
+Question Format: ${questionType}
+Previous Question: ${previousQuestion || 'NONE - This is the first question'}
 
 ────────────────────────────────────────────
-OUTPUT JSON SCHEMA (STRICT):
+MANDATORY RULES (MUST FOLLOW):
+
+1. Output ONLY valid JSON - no text before or after.
+2. The new question MUST NOT be a repeat, paraphrase, or minor variation.
+3. The question MUST introduce a NEW angle, NEW constraint, or NEW scenario.
+4. Depth MUST increase compared to what came before.
+5. If depth increases, add more complexity, edge cases, or applications.
+6. Assume the learner correctly answered the previous question.
+7. For empty fields, use empty string "" or empty array [].
+8. NO REPETITION: Do not ask about the same concept in the same way.
+
+EXAMPLES OF REPETITION (NEVER DO THESE):
+- Same question with different wording
+- Slightly harder version of the same concept
+- The exact same scenario with different numbers
+
+EXAMPLES OF NEW/DEEPER:
+- Different application of the same concept
+- Edge case or constraint not covered before
+- Different angle or perspective
+- Higher-level synthesis or analysis
+
+────────────────────────────────────────────
+OUTPUT SCHEMA (STRICT JSON ONLY):
 
 {
   "topic": "string",
   "current_depth": number,
   "question_type": "${questionType}",
-  "question": "string",
+  "question": "string - MUST BE DIFFERENT FROM PREVIOUS",
   "options": [],
   "correct_answer": [],
   "explanation": "string",
@@ -87,9 +100,10 @@ ${questionTypeRules[questionType] || questionTypeRules.mcq}
 
 ────────────────────────────────────────────
 
-Generate ONE new question that is strictly deeper than the previous question and appropriate for depth ${currentDepth}.
+NOW: Generate ONE completely new question at depth ${currentDepth} that is different from:
+"${previousQuestion || 'N/A'}"
 
-Output ONLY the JSON object, nothing else.`
+Output ONLY the JSON object, nothing else. No markdown, no code blocks.`
 
   return prompt
 }
@@ -471,4 +485,3 @@ app.listen(PORT, async () => {
     console.log(`   Make sure Ollama is running: ollama serve`)
   }
 })
-
