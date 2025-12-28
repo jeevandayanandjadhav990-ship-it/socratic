@@ -1,0 +1,25 @@
+{
+  "name": "socratic-question-generator",
+  "version": "1.0.0",
+  "description": "Socratic Question Generator with separate frontend and backend",
+  "scripts": {
+    "install:all": "npm install && cd backend && npm install && cd ../frontend && npm install",
+    "dev:backend": "cd backend && npm run dev",
+    "dev:frontend": "cd frontend && npm run dev",
+    "dev": "concurrently \"npm run dev:backend\" \"npm run dev:frontend\"",
+    "build:frontend": "cd frontend && npm run build",
+    "start:backend": "cd backend && npm start"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2"
+  },
+  "keywords": [
+    "socratic",
+    "education",
+    "ollama",
+    "react",
+    "express"
+  ],
+  "author": "",
+  "license": "MIT"
+}

@@ -1,0 +1,474 @@
+import express from 'express'
+import cors from 'cors'
+import dotenv from 'dotenv'
+
+dotenv.config()
+
+const app = express()
+const PORT = process.env.PORT || 8000
+const OLLAMA_BASE_URL = process.env.OLLAMA_BASE_URL || 'http://127.0.0.1:11434'
+const DEFAULT_MODEL = process.env.OLLAMA_MODEL || 'llama2'
+
+// Middleware
+app.use(cors())
+app.use(express.json())
+
+/**
+ * Builds the Socratic prompt for Ollama
+ */
+const buildSocraticPrompt = (topic, currentDepth, questionType, previousQuestion) => {
+  const depthDescriptions = {
+    0: 'Beginner (no prior knowledge)',
+    1: 'Basic understanding',
+    2: 'Concept clarity',
+    3: 'Application',
+    4: 'Analysis',
+    5: 'Advanced application',
+    6: 'Real-world scenario',
+    7: 'Edge cases & trade-offs',
+    8: 'Expert reasoning',
+    9: 'Extreme application / research-level thinking'
+  }
+
+  const depthDesc = depthDescriptions[currentDepth] || `Extreme depth level ${currentDepth}`
+
+  const questionTypeRules = {
+    mcq: `• mcq: Exactly 4 options, only ONE correct answer`,
+    fill_in_the_blank: `• fill_in_the_blank: One blank, short answer (single word or phrase)`,
+    multiple_answer: `• multiple_answer: 4-5 options, more than one correct answer`,
+    puzzle: `• puzzle: Requires multi-step reasoning, logical or scenario-based`,
+    confidence_based: `• confidence_based: Ask user to answer AND rate confidence (1-5). Include confidence_prompt.`,
+    evidence_based: `• evidence_based: Require justification. Include evidence_prompt asking "What evidence supports your answer?"`,
+    critical_thinking: `• critical_thinking: Ask "why", "what if", "design", or "evaluate" type questions`,
+    clarification: `• clarification: Address common misconceptions at current depth level`
+  }
+
+  let prompt = `You are an autonomous Socratic tutor running inside a backend system.
+
+Your goal is to generate ONE question on a given topic that is deeper than the previous one.
+
+────────────────────────────────────────────
+INPUT PARAMETERS:
+
+topic: ${topic}
+current_depth: ${currentDepth} (${depthDesc})
+previous_question: ${previousQuestion || '(first question)'}
+question_type: ${questionType}
+
+────────────────────────────────────────────
+RULES:
+
+1. Output ONLY valid JSON. No markdown, no comments, no extra text.
+2. Each new question must be deeper than the previous one.
+3. Never repeat or rephrase the previous question.
+4. Assume the learner answered the previous question correctly.
+5. Language must remain clear even at high depth.
+6. If a field does not apply, return empty "" or [].
+
+────────────────────────────────────────────
+OUTPUT JSON SCHEMA (STRICT):
+
+{
+  "topic": "string",
+  "current_depth": number,
+  "question_type": "${questionType}",
+  "question": "string",
+  "options": [],
+  "correct_answer": [],
+  "explanation": "string",
+  "confidence_prompt": "",
+  "evidence_prompt": ""
+}
+
+────────────────────────────────────────────
+QUESTION TYPE RULES:
+
+${questionTypeRules[questionType] || questionTypeRules.mcq}
+
+────────────────────────────────────────────
+
+Generate ONE new question that is strictly deeper than the previous question and appropriate for depth ${currentDepth}.
+
+Output ONLY the JSON object, nothing else.`
+
+  return prompt
+}
+
+/**
+ * Normalizes and validates the question response
+ */
+const normalizeQuestionResponse = (data, topic, currentDepth, questionType) => {
+  return {
+    topic: data.topic || topic,
+    difficulty_level: data.current_depth !== undefined ? data.current_depth : currentDepth,
+    question_type: data.question_type || questionType,
+    question: data.question || '',
+    options: Array.isArray(data.options) ? data.options : [],
+    correct_answer: Array.isArray(data.correct_answer) ? data.correct_answer : [],
+    explanation: data.explanation || '',
+    confidence_prompt: data.confidence_prompt || '',
+    evidence_prompt: data.evidence_prompt || ''
+  }
+}
+
+/**
+ * Fallback question if Ollama fails
+ */
+const getFallbackQuestion = (topic, currentDepth, questionType) => {
+  const baseQuestion = {
+    topic: topic,
+    difficulty_level: currentDepth,
+    question_type: questionType,
+    question: `Consider the following about ${topic} at depth level ${currentDepth}. What is your understanding?`,
+    options: [],
+    correct_answer: ['Open-ended response'],
+    explanation: 'This is a fallback question. Please ensure Ollama is running and accessible.',
+    confidence_prompt: '',
+    evidence_prompt: ''
+  }
+
+  if (questionType === 'mcq') {
+    baseQuestion.options = [
+      `Option A: Basic understanding`,
+      `Option B: Intermediate understanding`,
+      `Option C: Advanced understanding`,
+      `Option D: Expert understanding`
+    ]
+    baseQuestion.correct_answer = ['Option C: Advanced understanding']
+  }
+
+  return baseQuestion
+}
+
+/**
+ * Generate question endpoint
+ */
+app.post('/api/question', async (req, res) => {
+  try {
+    const { topic, currentDepth, questionType, previousQuestion, model } = req.body
+
+    if (!topic || currentDepth === undefined || !questionType) {
+      return res.status(400).json({ 
+        error: 'Missing required fields: topic, currentDepth, questionType' 
+      })
+    }
+
+    // Get available model (validate and use provided model or get first available)
+    let selectedModel = model
+    if (!selectedModel) {
+      selectedModel = await getAvailableModel()
+    } else {
+      // Validate that the provided model exists and prefer smaller models
+      try {
+        const modelsResponse = await fetch(`${OLLAMA_BASE_URL}/api/tags`)
+        if (modelsResponse.ok) {
+          const modelsData = await modelsResponse.json()
+          const availableModels = modelsData.models?.map(m => m.name) || []
+          
+          if (!availableModels.includes(selectedModel)) {
+            console.log(`Model "${selectedModel}" not found. Using smaller available model.`)
+            selectedModel = await getAvailableModel()
+          } else {
+            // Check if selected model is large (like mistral:latest) and prefer smaller
+            const isLargeModel = selectedModel.includes('mistral') || 
+                                 selectedModel.includes('latest') || 
+                                 selectedModel.includes('13b') ||
+                                 selectedModel.includes('70b')
+            
+            if (isLargeModel) {
+              const smallerModel = availableModels.find(m => 
+                m.includes('qwen') || m.includes('7b') || m.includes('3b')
+              )
+              if (smallerModel) {
+                console.log(`Large model "${selectedModel}" detected. Using smaller model: ${smallerModel}`)
+                selectedModel = smallerModel
+              }
+            }
+          }
+        }
+      } catch (error) {
+        console.error('Error validating model, using first available:', error.message)
+        selectedModel = await getAvailableModel()
+      }
+    }
+    
+    console.log(`Generating question with model: ${selectedModel}`)
+    const prompt = buildSocraticPrompt(topic, currentDepth, questionType, previousQuestion || '')
+
+    // Call Ollama API
+    const ollamaResponse = await fetch(`${OLLAMA_BASE_URL}/api/generate`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: selectedModel,
+        prompt: prompt,
+        stream: false,
+        format: 'json',
+        options: {
+          temperature: 0.7,
+          top_p: 0.9,
+        }
+      }),
+    })
+
+    if (!ollamaResponse.ok) {
+      const errorText = await ollamaResponse.text().catch(() => '')
+      let errorData = {}
+      try {
+        errorData = JSON.parse(errorText)
+      } catch (e) {
+        // Not JSON, use text as is
+      }
+      
+      if (ollamaResponse.status === 404) {
+        // Try to get available models for error message
+        let availableModels = 'unknown'
+        try {
+          const modelsResponse = await fetch(`${OLLAMA_BASE_URL}/api/tags`)
+          if (modelsResponse.ok) {
+            const modelsData = await modelsResponse.json()
+            availableModels = modelsData.models?.map(m => m.name).join(', ') || 'none'
+          }
+        } catch (e) {
+          // Ignore
+        }
+        throw new Error(`Model "${selectedModel}" not found. Available models: ${availableModels}. Please install the model or use a different one.`)
+      }
+      
+      // Handle memory errors - try to use a smaller model
+      if (ollamaResponse.status === 500 && errorData.error && errorData.error.includes('memory')) {
+        console.log(`Model "${selectedModel}" requires too much memory. Trying to find a smaller model...`)
+        
+        // Get all available models and try the first one
+        try {
+          const modelsResponse = await fetch(`${OLLAMA_BASE_URL}/api/tags`)
+          if (modelsResponse.ok) {
+            const modelsData = await modelsResponse.json()
+            const availableModels = modelsData.models?.map(m => m.name) || []
+            
+            // Try qwen2.5:7b-instruct first (smaller model), then any other available
+            const smallerModel = availableModels.find(m => m.includes('qwen') || m.includes('7b')) || availableModels[0]
+            
+            if (smallerModel && smallerModel !== selectedModel) {
+              console.log(`Retrying with smaller model: ${smallerModel}`)
+              // Retry with smaller model
+              const retryResponse = await fetch(`${OLLAMA_BASE_URL}/api/generate`, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                  model: smallerModel,
+                  prompt: prompt,
+                  stream: false,
+                  format: 'json',
+                  options: {
+                    temperature: 0.7,
+                    top_p: 0.9,
+                  }
+                }),
+              })
+              
+              if (retryResponse.ok) {
+                const retryData = await retryResponse.json()
+                let retryResponseText = retryData.response || ''
+                retryResponseText = retryResponseText.trim()
+                if (retryResponseText.startsWith('```json')) {
+                  retryResponseText = retryResponseText.replace(/```json\n?/g, '').replace(/```\n?/g, '')
+                } else if (retryResponseText.startsWith('```')) {
+                  retryResponseText = retryResponseText.replace(/```\n?/g, '')
+                }
+                
+                const retryQuestionData = JSON.parse(retryResponseText)
+                const normalizedQuestion = normalizeQuestionResponse(retryQuestionData, topic, currentDepth, questionType)
+                return res.json(normalizedQuestion)
+              }
+            }
+          }
+        } catch (e) {
+          console.error('Error trying smaller model:', e.message)
+        }
+        
+        throw new Error(`All available models require too much memory (you have 2.5 GiB available). Available models: ${availableModels.join(', ')}. Please install a smaller model by running: ollama pull phi-2 (or tinyllama, qwen2.5:1.5b, gemma:2b). See INSTALL_SMALL_MODEL.md for details.`)
+      }
+      
+      throw new Error(`Ollama API error: ${ollamaResponse.status} ${ollamaResponse.statusText}. ${errorData.error || errorText}`)
+    }
+
+    const data = await ollamaResponse.json()
+    
+    // Extract and clean response text
+    let responseText = data.response || ''
+    responseText = responseText.trim()
+    if (responseText.startsWith('```json')) {
+      responseText = responseText.replace(/```json\n?/g, '').replace(/```\n?/g, '')
+    } else if (responseText.startsWith('```')) {
+      responseText = responseText.replace(/```\n?/g, '')
+    }
+
+    // Parse JSON
+    let questionData
+    try {
+      questionData = JSON.parse(responseText)
+    } catch (parseError) {
+      console.error('Failed to parse JSON response:', responseText)
+      throw new Error('Invalid JSON response from Ollama. Make sure the model supports JSON format.')
+    }
+
+    // Normalize response
+    const normalizedQuestion = normalizeQuestionResponse(questionData, topic, currentDepth, questionType)
+    
+    res.json(normalizedQuestion)
+
+  } catch (error) {
+    console.error('Error generating question:', error)
+    
+    // Return fallback question
+    const fallback = getFallbackQuestion(
+      req.body.topic || 'Unknown',
+      req.body.currentDepth || 0,
+      req.body.questionType || 'mcq'
+    )
+    
+    res.status(500).json({
+      ...fallback,
+      error: error.message
+    })
+  }
+})
+
+/**
+ * Check Ollama connection
+ */
+app.get('/api/health', async (req, res) => {
+  try {
+    // Create timeout controller
+    const controller = new AbortController()
+    const timeoutId = setTimeout(() => controller.abort(), 5000)
+    
+    const response = await fetch(`${OLLAMA_BASE_URL}/api/tags`, {
+      method: 'GET',
+      signal: controller.signal
+    })
+    
+    clearTimeout(timeoutId)
+    const isConnected = response.ok
+    
+    res.json({
+      ollamaConnected: isConnected,
+      ollamaUrl: OLLAMA_BASE_URL,
+      defaultModel: DEFAULT_MODEL,
+      backendRunning: true
+    })
+  } catch (error) {
+    console.error('Health check error:', error.message)
+    const isConnectionRefused = error.code === 'ECONNREFUSED' || error.message.includes('ECONNREFUSED')
+    const isTimeout = error.name === 'AbortError' || error.message.includes('aborted')
+    
+    res.json({
+      ollamaConnected: false,
+      ollamaUrl: OLLAMA_BASE_URL,
+      defaultModel: DEFAULT_MODEL,
+      backendRunning: true,
+      error: error.message,
+      suggestion: isConnectionRefused
+        ? 'Ollama is not running. Please start Ollama on http://localhost:11434'
+        : isTimeout
+        ? 'Connection to Ollama timed out. Check if Ollama is running.'
+        : 'Unable to connect to Ollama. Check if it\'s running.'
+    })
+  }
+})
+
+/**
+ * Get available Ollama models
+ */
+app.get('/api/models', async (req, res) => {
+  try {
+    const response = await fetch(`${OLLAMA_BASE_URL}/api/tags`)
+    if (!response.ok) {
+      throw new Error('Failed to fetch models')
+    }
+    const data = await response.json()
+    const models = data.models?.map(model => model.name) || []
+    res.json({ models, defaultModel: models.length > 0 ? models[0] : DEFAULT_MODEL })
+  } catch (error) {
+    console.error('Error fetching models:', error)
+    res.status(500).json({ models: [], error: error.message })
+  }
+})
+
+/**
+ * Get the smallest available model to avoid memory issues
+ * Prioritizes: 1.5b > 3b > 1b > 7b > others
+ */
+const getAvailableModel = async () => {
+  try {
+    const response = await fetch(`${OLLAMA_BASE_URL}/api/tags`)
+    if (response.ok) {
+      const data = await response.json()
+      const models = data.models?.map(model => model.name) || []
+      if (models.length > 0) {
+        // Prioritize smallest models first (1.5b, 3b, 1b, then 7b)
+        const modelPriority = [
+          m => m.includes('1.5b') || m.includes('1.5B'),
+          m => m.includes('3b') || m.includes('3B'),
+          m => m.includes('1b') || m.includes('1B'),
+          m => m.includes('phi'), // Phi models are usually small
+          m => m.includes('tiny'),
+          m => m.includes('small'),
+          m => m.includes('7b') || m.includes('7B'),
+          m => m.includes('qwen') && !m.includes('7b'), // qwen but not 7b
+        ]
+        
+        let modelToUse = null
+        for (const priorityCheck of modelPriority) {
+          modelToUse = models.find(priorityCheck)
+          if (modelToUse) {
+            console.log(`Found small model: ${modelToUse}`)
+            break
+          }
+        }
+        
+        // If no small model found, use first available
+        if (!modelToUse) {
+          modelToUse = models[0]
+          console.warn(`No small model found. Using: ${modelToUse} (may cause memory issues)`)
+        }
+        
+        console.log(`Using model: ${modelToUse} (available: ${models.join(', ')})`)
+        return modelToUse
+      }
+    }
+  } catch (error) {
+    console.error('Error fetching available models:', error.message)
+  }
+  return DEFAULT_MODEL
+}
+
+// Start server
+app.listen(PORT, async () => {
+  console.log(`🚀 Backend server running on http://localhost:${PORT}`)
+  console.log(`📡 Ollama URL: ${OLLAMA_BASE_URL}`)
+  
+  // Check Ollama connection on startup
+  try {
+    const testResponse = await fetch(`${OLLAMA_BASE_URL}/api/tags`)
+    if (testResponse.ok) {
+      const data = await testResponse.json()
+      const models = data.models?.map(model => model.name) || []
+      const modelToUse = await getAvailableModel()
+      console.log(`✅ Ollama connected! Available models: ${models.join(', ')}`)
+      console.log(`🤖 Using model: ${modelToUse}`)
+    } else {
+      console.log(`⚠️  Ollama responded with status ${testResponse.status}`)
+    }
+  } catch (error) {
+    console.log(`❌ Cannot connect to Ollama at ${OLLAMA_BASE_URL}`)
+    console.log(`   Error: ${error.message}`)
+    console.log(`   Make sure Ollama is running: ollama serve`)
+  }
+})
+

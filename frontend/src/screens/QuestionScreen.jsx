@@ -1,0 +1,265 @@
+import { useState } from 'react'
+import { motion, AnimatePresence } from 'framer-motion'
+import GlassCard from '../components/GlassCard'
+import AnimatedButton from '../components/AnimatedButton'
+import ConfidenceSlider from '../components/ConfidenceSlider'
+
+export default function QuestionScreen({ 
+  question, 
+  onAnswerSubmit, 
+  onNext,
+  onBack 
+}) {
+  const [selectedAnswers, setSelectedAnswers] = useState([])
+  const [showAnswer, setShowAnswer] = useState(false)
+  const [userAnswer, setUserAnswer] = useState('')
+  const [confidence, setConfidence] = useState(3)
+  const [evidence, setEvidence] = useState('')
+  const [isCorrect, setIsCorrect] = useState(null)
+
+  if (!question) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <div className="text-center space-y-4">
+          <motion.div
+            animate={{ rotate: 360 }}
+            transition={{ duration: 1, repeat: Infinity, ease: 'linear' }}
+            className="w-16 h-16 border-4 border-neon-blue border-t-transparent rounded-full mx-auto"
+          />
+          <p className="text-gray-400">Generating question...</p>
+        </div>
+      </div>
+    )
+  }
+
+  const handleMCQSelect = (option) => {
+    if (question.question_type === 'multiple_answer') {
+      setSelectedAnswers(prev =>
+        prev.includes(option)
+          ? prev.filter(a => a !== option)
+          : [...prev, option]
+      )
+    } else {
+      setSelectedAnswers([option])
+    }
+  }
+
+  const handleSubmit = () => {
+    let correct = false
+    
+    if (question.question_type === 'mcq' || question.question_type === 'multiple_answer') {
+      const correctSet = new Set(question.correct_answer)
+      const selectedSet = new Set(selectedAnswers)
+      correct = correctSet.size === selectedSet.size && 
+                [...correctSet].every(a => selectedSet.has(a))
+    } else if (question.question_type === 'fill_in_the_blank') {
+      correct = question.correct_answer.some(
+        ans => ans.toLowerCase().trim() === userAnswer.toLowerCase().trim()
+      )
+    } else {
+      // For other types, we'll just show the answer
+      correct = true
+    }
+
+    setIsCorrect(correct)
+    setShowAnswer(true)
+  }
+
+  const handleNext = () => {
+    setShowAnswer(false)
+    setSelectedAnswers([])
+    setUserAnswer('')
+    setEvidence('')
+    setIsCorrect(null)
+    onNext?.()
+  }
+
+  const renderQuestionContent = () => {
+    switch (question.question_type) {
+      case 'mcq':
+      case 'multiple_answer':
+        return (
+          <div className="space-y-4">
+            {question.options?.map((option, index) => {
+              const isSelected = selectedAnswers.includes(option)
+              const isCorrectOption = question.correct_answer.includes(option)
+              const showResult = showAnswer && isCorrectOption
+
+              return (
+                <motion.button
+                  key={index}
+                  onClick={() => !showAnswer && handleMCQSelect(option)}
+                  disabled={showAnswer}
+                  className={`
+                    w-full p-4 rounded-lg text-left glass
+                    ${isSelected ? 'border-2 border-neon-blue' : 'border border-gray-600'}
+                    ${showResult ? 'bg-green-500/20 border-green-500' : ''}
+                    ${showAnswer && isSelected && !isCorrectOption ? 'bg-red-500/20 border-red-500' : ''}
+                    transition-all
+                  `}
+                  whileHover={!showAnswer ? { scale: 1.02, x: 5 } : {}}
+                  whileTap={!showAnswer ? { scale: 0.98 } : {}}
+                  animate={
+                    showAnswer && isSelected && !isCorrectOption
+                      ? { x: [0, -10, 10, -10, 10, 0] }
+                      : {}
+                  }
+                >
+                  <span className="text-white">{option}</span>
+                </motion.button>
+              )
+            })}
+          </div>
+        )
+
+      case 'fill_in_the_blank':
+        return (
+          <div className="space-y-4">
+            <motion.input
+              type="text"
+              value={userAnswer}
+              onChange={(e) => setUserAnswer(e.target.value)}
+              disabled={showAnswer}
+              className="w-full p-4 rounded-lg glass border border-gray-600 text-white bg-transparent focus:border-neon-blue focus:outline-none"
+              placeholder="Type your answer here..."
+              whileFocus={{ scale: 1.02 }}
+            />
+          </div>
+        )
+
+      case 'confidence_based':
+        return (
+          <div className="space-y-6">
+            <motion.input
+              type="text"
+              value={userAnswer}
+              onChange={(e) => setUserAnswer(e.target.value)}
+              disabled={showAnswer}
+              className="w-full p-4 rounded-lg glass border border-gray-600 text-white bg-transparent focus:border-neon-blue focus:outline-none"
+              placeholder="Your answer..."
+              whileFocus={{ scale: 1.02 }}
+            />
+            <ConfidenceSlider onConfidenceChange={setConfidence} />
+          </div>
+        )
+
+      case 'evidence_based':
+        return (
+          <div className="space-y-4">
+            <motion.input
+              type="text"
+              value={userAnswer}
+              onChange={(e) => setUserAnswer(e.target.value)}
+              disabled={showAnswer}
+              className="w-full p-4 rounded-lg glass border border-gray-600 text-white bg-transparent focus:border-neon-blue focus:outline-none"
+              placeholder="Your answer..."
+              whileFocus={{ scale: 1.02 }}
+            />
+            <motion.textarea
+              value={evidence}
+              onChange={(e) => setEvidence(e.target.value)}
+              disabled={showAnswer}
+              className="w-full p-4 rounded-lg glass border border-gray-600 text-white bg-transparent focus:border-neon-blue focus:outline-none min-h-[100px]"
+              placeholder="What evidence supports your answer?"
+              whileFocus={{ scale: 1.02 }}
+            />
+          </div>
+        )
+
+      case 'puzzle':
+      case 'critical_thinking':
+      case 'clarification':
+        return (
+          <div className="space-y-4">
+            <motion.textarea
+              value={userAnswer}
+              onChange={(e) => setUserAnswer(e.target.value)}
+              disabled={showAnswer}
+              className="w-full p-4 rounded-lg glass border border-gray-600 text-white bg-transparent focus:border-neon-blue focus:outline-none min-h-[150px]"
+              placeholder="Your thoughtful response..."
+              whileFocus={{ scale: 1.02 }}
+            />
+          </div>
+        )
+
+      default:
+        return null
+    }
+  }
+
+  return (
+    <div className="min-h-screen p-8 flex items-center justify-center">
+      <div className="max-w-4xl w-full">
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="mb-6"
+        >
+          <div className="flex justify-between items-center mb-4">
+            <AnimatedButton onClick={onBack} variant="ghost" className="text-sm">
+              ← Back
+            </AnimatedButton>
+            <div className="text-sm text-gray-400">
+              Level {question.difficulty_level} • {question.question_type}
+            </div>
+          </div>
+        </motion.div>
+
+        <GlassCard className="mb-6" flip={showAnswer}>
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ delay: 0.2 }}
+          >
+            <h3 className="text-2xl font-bold text-white mb-6">
+              {question.question}
+            </h3>
+
+            {renderQuestionContent()}
+
+            {showAnswer && (
+              <motion.div
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="mt-6 p-4 rounded-lg glass border border-neon-blue"
+              >
+                <div className="flex items-center gap-2 mb-2">
+                  <span className={`text-lg font-semibold ${isCorrect ? 'text-green-400' : 'text-red-400'}`}>
+                    {isCorrect ? '✓ Correct' : '✗ Incorrect'}
+                  </span>
+                </div>
+                <p className="text-gray-300 mb-2">
+                  <strong>Correct Answer:</strong> {question.correct_answer.join(', ')}
+                </p>
+                {question.explanation && (
+                  <p className="text-gray-400">{question.explanation}</p>
+                )}
+              </motion.div>
+            )}
+          </motion.div>
+        </GlassCard>
+
+        <div className="flex justify-center gap-4">
+          {!showAnswer ? (
+            <AnimatedButton
+              onClick={handleSubmit}
+              variant="primary"
+              disabled={
+                (question.question_type === 'mcq' || question.question_type === 'multiple_answer')
+                  ? selectedAnswers.length === 0
+                  : !userAnswer.trim()
+              }
+            >
+              Submit Answer
+            </AnimatedButton>
+          ) : (
+            <AnimatedButton onClick={handleNext} variant="primary">
+              Next Question
+            </AnimatedButton>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
