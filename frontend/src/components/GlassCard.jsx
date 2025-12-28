@@ -1,7 +1,7 @@
 import { motion } from 'framer-motion'
 
-export default function GlassCard({ 
-  children, 
+export default function GlassCard({
+  children,
   className = '',
   hover = true,
   flip = false,
@@ -30,14 +30,18 @@ export default function GlassCard({
         scale: 1
       }}
       transition={{ duration: 0.6, ease: 'easeInOut' }}
-      style={{ 
+      style={{
         transformStyle: 'preserve-3d',
         perspective: '1000px'
       }}
       {...props}
     >
-      {children}
+      <div style={{
+        backfaceVisibility: 'hidden',
+        WebkitBackfaceVisibility: 'hidden'
+      }}>
+        {children}
+      </div>
     </motion.div>
   )
 }
-
