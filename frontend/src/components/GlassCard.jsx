@@ -32,16 +32,13 @@ export default function GlassCard({
       transition={{ duration: 0.6, ease: 'easeInOut' }}
       style={{
         transformStyle: 'preserve-3d',
-        perspective: '1000px'
+        perspective: '1000px',
+        WebkitBackfaceVisibility: 'hidden',
+        backfaceVisibility: 'hidden'
       }}
       {...props}
     >
-      <div style={{
-        backfaceVisibility: 'hidden',
-        WebkitBackfaceVisibility: 'hidden'
-      }}>
-        {children}
-      </div>
+      {children}
     </motion.div>
   )
 }
