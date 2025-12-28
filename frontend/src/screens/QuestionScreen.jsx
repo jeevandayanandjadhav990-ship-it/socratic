@@ -90,14 +90,11 @@ export default function QuestionScreen({
       correct = correctSet.size === selectedSet.size &&
                 [...correctSet].every(a => selectedSet.has(a))
     } else if (question.question_type === 'fill_in_the_blank') {
-      correct = question.correct_answer.some(
-        ans => ans.toLowerCase().trim() === userAnswer.toLowerCase().trim()
-      )
+      // Use fuzzy matching for fill-in-the-blank questions
+      correct = isAnswerCorrect(userAnswer, question.correct_answer)
     } else if (question.question_type === 'confidence_based') {
-      // For confidence-based, check if answer matches (case-insensitive)
-      correct = question.correct_answer.some(
-        ans => ans.toLowerCase().trim() === userAnswer.toLowerCase().trim()
-      )
+      // Use fuzzy matching for confidence-based questions
+      correct = isAnswerCorrect(userAnswer, question.correct_answer)
     } else {
       // For open-ended types (critical_thinking, puzzle, evidence_based, clarification),
       // we don't auto-mark as correct - show the explanation instead
