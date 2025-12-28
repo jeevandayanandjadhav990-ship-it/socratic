@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import GlassCard from '../components/GlassCard'
 import AnimatedButton from '../components/AnimatedButton'
 import ConfidenceSlider from '../components/ConfidenceSlider'
+import { evaluateAnswer } from '../services/apiService'
 
 // Helper function to normalize and compare answers
 const normalizeAnswer = (text) => {
