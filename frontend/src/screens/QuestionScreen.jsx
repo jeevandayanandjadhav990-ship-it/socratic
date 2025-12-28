@@ -84,24 +84,42 @@ export default function QuestionScreen({
     }
   }
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
+    setIsEvaluating(true)
     let correct = false
+    let eval_result = null
 
-    if (question.question_type === 'mcq' || question.question_type === 'multiple_answer') {
-      const correctSet = new Set(question.correct_answer)
-      const selectedSet = new Set(selectedAnswers)
-      correct = correctSet.size === selectedSet.size &&
-                [...correctSet].every(a => selectedSet.has(a))
-    } else if (question.question_type === 'fill_in_the_blank') {
-      // Use fuzzy matching for fill-in-the-blank questions
+    try {
+      if (question.question_type === 'mcq' || question.question_type === 'multiple_answer') {
+        // MCQ/Multiple choice - use local validation
+        const correctSet = new Set(question.correct_answer)
+        const selectedSet = new Set(selectedAnswers)
+        correct = correctSet.size === selectedSet.size &&
+                  [...correctSet].every(a => selectedSet.has(a))
+      } else {
+        // For other question types, use backend semantic evaluation
+        const answerToEval = question.question_type === 'evidence_based'
+          ? `${userAnswer}\n\nEvidence: ${evidence}`
+          : userAnswer
+
+        eval_result = await evaluateAnswer(
+          question.topic || 'Unknown',
+          question.question_type,
+          question.question,
+          question.correct_answer.join(', '),
+          answerToEval,
+          question.question_type === 'confidence_based' ? confidence : null
+        )
+
+        correct = eval_result.is_correct
+        setEvaluation(eval_result)
+      }
+    } catch (error) {
+      console.error('Error during evaluation:', error)
+      // Fallback to simple validation
       correct = isAnswerCorrect(userAnswer, question.correct_answer)
-    } else if (question.question_type === 'confidence_based') {
-      // Use fuzzy matching for confidence-based questions
-      correct = isAnswerCorrect(userAnswer, question.correct_answer)
-    } else {
-      // For open-ended types (critical_thinking, puzzle, evidence_based, clarification),
-      // we don't auto-mark as correct - show the explanation instead
-      correct = false
+    } finally {
+      setIsEvaluating(false)
     }
 
     setIsCorrect(correct)
