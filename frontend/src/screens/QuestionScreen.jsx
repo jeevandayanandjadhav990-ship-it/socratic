@@ -46,19 +46,25 @@ export default function QuestionScreen({
 
   const handleSubmit = () => {
     let correct = false
-    
+
     if (question.question_type === 'mcq' || question.question_type === 'multiple_answer') {
       const correctSet = new Set(question.correct_answer)
       const selectedSet = new Set(selectedAnswers)
-      correct = correctSet.size === selectedSet.size && 
+      correct = correctSet.size === selectedSet.size &&
                 [...correctSet].every(a => selectedSet.has(a))
     } else if (question.question_type === 'fill_in_the_blank') {
       correct = question.correct_answer.some(
         ans => ans.toLowerCase().trim() === userAnswer.toLowerCase().trim()
       )
+    } else if (question.question_type === 'confidence_based') {
+      // For confidence-based, check if answer matches (case-insensitive)
+      correct = question.correct_answer.some(
+        ans => ans.toLowerCase().trim() === userAnswer.toLowerCase().trim()
+      )
     } else {
-      // For other types, we'll just show the answer
-      correct = true
+      // For open-ended types (critical_thinking, puzzle, evidence_based, clarification),
+      // we don't auto-mark as correct - show the explanation instead
+      correct = false
     }
 
     setIsCorrect(correct)
@@ -262,4 +268,3 @@ export default function QuestionScreen({
     </div>
   )
 }
-
