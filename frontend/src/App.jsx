@@ -84,7 +84,8 @@ function App() {
     setScreen('question')
     setPreviousQuestion('') // Reset previous question for new topic
     setDifficultyLevel(0) // Start at beginner level
-    await loadQuestion(selectedTopic, 0, questionType)
+    setQuestionType('mcq') // Reset to default question type
+    await loadQuestion(selectedTopic, 0, 'mcq')
   }
 
   const handleBack = () => {
@@ -105,12 +106,15 @@ function App() {
         topicName,
         level,
         type,
-        previousQuestion,
+        previousQuestion, // Pass the previous question to ensure no repetition
         ollamaModel || null
       )
       setCurrentQuestion(question)
       // Store current question as previous for next iteration
-      setPreviousQuestion(question.question || '')
+      // Include question text + options to help prevent similar questions
+      const prevQuestionData = question.question +
+        (question.options?.length > 0 ? ' (' + question.options.join(', ') + ')' : '')
+      setPreviousQuestion(prevQuestionData)
     } catch (error) {
       console.error('Error loading question:', error)
       setError(`Failed to generate question: ${error.message}`)

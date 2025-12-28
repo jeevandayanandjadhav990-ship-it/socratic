@@ -3,12 +3,50 @@ import { motion, AnimatePresence } from 'framer-motion'
 import GlassCard from '../components/GlassCard'
 import AnimatedButton from '../components/AnimatedButton'
 import ConfidenceSlider from '../components/ConfidenceSlider'
+import { evaluateAnswer } from '../services/apiService'
 
-export default function QuestionScreen({ 
-  question, 
-  onAnswerSubmit, 
+// Helper function to normalize and compare answers
+const normalizeAnswer = (text) => {
+  return text
+    .toLowerCase()
+    .trim()
+    .replace(/[-_\s]+/g, ' ') // Normalize hyphens and underscores to spaces
+    .replace(/\s+/g, ' ')      // Normalize multiple spaces to single space
+    .replace(/[^\w\s]/g, '')   // Remove special characters except spaces
+    .trim()
+}
+
+// Check if user answer matches any correct answer (fuzzy matching)
+const isAnswerCorrect = (userAns, correctAnswers) => {
+  const normalizedUserAns = normalizeAnswer(userAns)
+
+  return correctAnswers.some(correctAns => {
+    const normalizedCorrectAns = normalizeAnswer(correctAns)
+
+    // Exact match after normalization
+    if (normalizedUserAns === normalizedCorrectAns) {
+      return true
+    }
+
+    // Check if user answer is a substring or contains all key words
+    const correctWords = normalizedCorrectAns.split(' ').filter(w => w.length > 0)
+    const userWords = new Set(normalizedUserAns.split(' ').filter(w => w.length > 0))
+
+    // If user provided at least 80% of the correct words
+    const matchedWords = correctWords.filter(w => userWords.has(w)).length
+    if (correctWords.length > 0 && (matchedWords / correctWords.length) >= 0.7) {
+      return true
+    }
+
+    return false
+  })
+}
+
+export default function QuestionScreen({
+  question,
+  onAnswerSubmit,
   onNext,
-  onBack 
+  onBack
 }) {
   const [selectedAnswers, setSelectedAnswers] = useState([])
   const [showAnswer, setShowAnswer] = useState(false)
@@ -16,6 +54,8 @@ export default function QuestionScreen({
   const [confidence, setConfidence] = useState(3)
   const [evidence, setEvidence] = useState('')
   const [isCorrect, setIsCorrect] = useState(null)
+  const [evaluation, setEvaluation] = useState(null)
+  const [isEvaluating, setIsEvaluating] = useState(false)
 
   if (!question) {
     return (
@@ -44,21 +84,42 @@ export default function QuestionScreen({
     }
   }
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
+    setIsEvaluating(true)
     let correct = false
-    
-    if (question.question_type === 'mcq' || question.question_type === 'multiple_answer') {
-      const correctSet = new Set(question.correct_answer)
-      const selectedSet = new Set(selectedAnswers)
-      correct = correctSet.size === selectedSet.size && 
-                [...correctSet].every(a => selectedSet.has(a))
-    } else if (question.question_type === 'fill_in_the_blank') {
-      correct = question.correct_answer.some(
-        ans => ans.toLowerCase().trim() === userAnswer.toLowerCase().trim()
-      )
-    } else {
-      // For other types, we'll just show the answer
-      correct = true
+    let eval_result = null
+
+    try {
+      if (question.question_type === 'mcq' || question.question_type === 'multiple_answer') {
+        // MCQ/Multiple choice - use local validation
+        const correctSet = new Set(question.correct_answer)
+        const selectedSet = new Set(selectedAnswers)
+        correct = correctSet.size === selectedSet.size &&
+                  [...correctSet].every(a => selectedSet.has(a))
+      } else {
+        // For other question types, use backend semantic evaluation
+        const answerToEval = question.question_type === 'evidence_based'
+          ? `${userAnswer}\n\nEvidence: ${evidence}`
+          : userAnswer
+
+        eval_result = await evaluateAnswer(
+          question.topic || 'Unknown',
+          question.question_type,
+          question.question,
+          question.correct_answer.join(', '),
+          answerToEval,
+          question.question_type === 'confidence_based' ? confidence : null
+        )
+
+        correct = eval_result.is_correct
+        setEvaluation(eval_result)
+      }
+    } catch (error) {
+      console.error('Error during evaluation:', error)
+      // Fallback to simple validation
+      correct = isAnswerCorrect(userAnswer, question.correct_answer)
+    } finally {
+      setIsEvaluating(false)
     }
 
     setIsCorrect(correct)
@@ -221,18 +282,96 @@ export default function QuestionScreen({
               <motion.div
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
-                className="mt-6 p-4 rounded-lg glass border border-neon-blue"
+                className="mt-6 p-4 rounded-lg glass border border-neon-blue space-y-4"
               >
-                <div className="flex items-center gap-2 mb-2">
-                  <span className={`text-lg font-semibold ${isCorrect ? 'text-green-400' : 'text-red-400'}`}>
-                    {isCorrect ? '✓ Correct' : '✗ Incorrect'}
-                  </span>
+                {/* Score and Status */}
+                <div>
+                  <div className="flex items-center gap-2 mb-2">
+                    <span className={`text-lg font-semibold ${
+                      isCorrect ? 'text-green-400' :
+                      ['critical_thinking', 'puzzle', 'evidence_based', 'clarification'].includes(question.question_type) ? 'text-neon-blue' :
+                      'text-red-400'
+                    }`}>
+                      {isCorrect ? '✓ Correct' :
+                       ['critical_thinking', 'puzzle', 'evidence_based', 'clarification'].includes(question.question_type) ? '📝 Feedback' :
+                       '✗ Incorrect'}
+                    </span>
+                  </div>
+
+                  {/* Evaluation Score */}
+                  {evaluation && evaluation.score !== undefined && (
+                    <div className="mb-3">
+                      <div className="flex items-center justify-between mb-2">
+                        <span className="text-gray-400 text-sm">Evaluation Score:</span>
+                        <span className={`text-lg font-bold ${
+                          evaluation.score >= 0.9 ? 'text-green-400' :
+                          evaluation.score >= 0.7 ? 'text-neon-green' :
+                          evaluation.score >= 0.4 ? 'text-neon-purple' :
+                          'text-red-400'
+                        }`}>
+                          {Math.round(evaluation.score * 100)}%
+                        </span>
+                      </div>
+                      <div className="w-full bg-gray-700 rounded-full h-2">
+                        <motion.div
+                          initial={{ width: 0 }}
+                          animate={{ width: `${evaluation.score * 100}%` }}
+                          transition={{ duration: 0.8, ease: 'easeOut' }}
+                          className={`h-2 rounded-full ${
+                            evaluation.score >= 0.9 ? 'bg-green-400' :
+                            evaluation.score >= 0.7 ? 'bg-neon-green' :
+                            evaluation.score >= 0.4 ? 'bg-neon-purple' :
+                            'bg-red-400'
+                          }`}
+                        />
+                      </div>
+                    </div>
+                  )}
                 </div>
-                <p className="text-gray-300 mb-2">
-                  <strong>Correct Answer:</strong> {question.correct_answer.join(', ')}
-                </p>
+
+                {/* Expected Answer */}
+                {question.correct_answer && question.correct_answer.length > 0 && (
+                  <div>
+                    <p className="text-gray-300">
+                      <strong>Expected Answer:</strong> {question.correct_answer.join(', ')}
+                    </p>
+                  </div>
+                )}
+
+                {/* AI Feedback */}
+                {evaluation && evaluation.feedback && (
+                  <div className="bg-neon-blue/5 border border-neon-blue/30 rounded p-3">
+                    <p className="text-gray-200 text-sm">
+                      <strong>Feedback:</strong> {evaluation.feedback}
+                    </p>
+                  </div>
+                )}
+
+                {/* Improvement Hint */}
+                {evaluation && evaluation.improvement_hint && (
+                  <div className="bg-neon-purple/5 border border-neon-purple/30 rounded p-3">
+                    <p className="text-gray-300 text-sm">
+                      <strong>Tip:</strong> {evaluation.improvement_hint}
+                    </p>
+                  </div>
+                )}
+
+                {/* Confidence Alignment */}
+                {evaluation && evaluation.confidence_alignment && (
+                  <div className="bg-neon-green/5 border border-neon-green/30 rounded p-3">
+                    <p className="text-gray-300 text-sm">
+                      {evaluation.confidence_alignment}
+                    </p>
+                  </div>
+                )}
+
+                {/* Question Explanation */}
                 {question.explanation && (
-                  <p className="text-gray-400">{question.explanation}</p>
+                  <div>
+                    <p className="text-gray-400 text-sm">
+                      <strong>Learn More:</strong> {question.explanation}
+                    </p>
+                  </div>
                 )}
               </motion.div>
             )}
@@ -262,4 +401,3 @@ export default function QuestionScreen({
     </div>
   )
 }
-

@@ -14,6 +14,105 @@ app.use(cors())
 app.use(express.json())
 
 /**
+ * Builds the answer evaluation prompt for Ollama
+ */
+const buildEvaluationPrompt = (topic, questionType, question, expectedAnswer, userAnswer, confidence) => {
+  const confidenceLine = confidence ? `User_Confidence: ${confidence}` : ''
+
+  let prompt = `You are an intelligent answer evaluator for a Socratic learning system.
+
+Your task is to evaluate the user's answer fairly and accurately
+based on meaning, reasoning, and correctness — not exact wording.
+
+────────────────────────────────────────────
+INPUT CONTEXT
+
+Topic: ${topic}
+Question_Type: ${questionType}
+Question: ${question}
+
+Expected_Answer: ${expectedAnswer}
+User_Answer: ${userAnswer}
+${confidenceLine}
+
+────────────────────────────────────────────
+GENERAL EVALUATION RULES (MANDATORY)
+
+1. Focus on semantic meaning, not exact words.
+2. Accept synonyms, paraphrases, and alternate phrasing.
+3. Ignore grammar, spelling, and sentence structure mistakes.
+4. Allow partial correctness where appropriate.
+5. Be strict for factual errors.
+6. Be lenient for descriptive and reasoning-based answers.
+7. Output ONLY valid JSON.
+8. Do NOT include markdown or extra text.
+
+────────────────────────────────────────────
+QUESTION-TYPE SPECIFIC RULES
+
+• mcq:
+  - Correct only if selected option matches expected answer.
+
+• fill_in_the_blank:
+  - Accept equivalent words or phrases.
+  - Case-insensitive.
+  - Ignore extra spaces.
+  - Accept reasonable paraphrases.
+
+• multiple_answer:
+  - Full correct only if all correct options selected.
+  - Partial credit allowed.
+
+• puzzle:
+  - Evaluate correctness of reasoning and final outcome.
+  - Partial credit allowed.
+
+• confidence_based:
+  - Evaluate answer correctness.
+  - Compare confidence with correctness.
+
+• evidence_based:
+  - Evaluate if user provides valid supporting evidence.
+  - Reasoning is more important than conclusion.
+
+• critical_thinking:
+  - Evaluate depth of reasoning, not a single correct answer.
+  - Reward logical coherence and insight.
+
+• clarification:
+  - Check whether misconception is correctly resolved.
+
+────────────────────────────────────────────
+SCORING RULES
+
+Score between 0.0 and 1.0
+
+- 0.90–1.00 → Fully correct
+- 0.70–0.89 → Mostly correct
+- 0.40–0.69 → Partially correct
+- < 0.40 → Incorrect
+
+────────────────────────────────────────────
+OUTPUT FORMAT (STRICT JSON ONLY)
+
+{
+  "is_correct": true,
+  "score": 0.95,
+  "feedback": "Your answer is essentially correct. 'Object-Oriented Programming' and 'Object Oriented Programming' are equivalent.",
+  "improvement_hint": "For even more precision, you might mention that OOP is a programming paradigm, not just a term."
+}
+
+If confidence_based, add: "confidence_alignment": "Good - your confidence matches your accuracy"
+
+────────────────────────────────────────────
+
+Now evaluate the user's answer according to the rules above.
+Return ONLY the JSON object, nothing else.`
+
+  return prompt
+}
+
+/**
  * Builds the Socratic prompt for Ollama
  */
 const buildSocraticPrompt = (topic, currentDepth, questionType, previousQuestion) => {
@@ -43,36 +142,58 @@ const buildSocraticPrompt = (topic, currentDepth, questionType, previousQuestion
     clarification: `• clarification: Address common misconceptions at current depth level`
   }
 
-  let prompt = `You are an autonomous Socratic tutor running inside a backend system.
+  let prompt = `You are a Socratic tutor generating questions for progressive learning.
 
-Your goal is to generate ONE question on a given topic that is deeper than the previous one.
-
-────────────────────────────────────────────
-INPUT PARAMETERS:
-
-topic: ${topic}
-current_depth: ${currentDepth} (${depthDesc})
-previous_question: ${previousQuestion || '(first question)'}
-question_type: ${questionType}
+🚨 CRITICAL: Generate ONE question that is COMPLETELY DIFFERENT from the previous question. 🚨
 
 ────────────────────────────────────────────
-RULES:
+INPUT CONTEXT:
 
-1. Output ONLY valid JSON. No markdown, no comments, no extra text.
-2. Each new question must be deeper than the previous one.
-3. Never repeat or rephrase the previous question.
-4. Assume the learner answered the previous question correctly.
-5. Language must remain clear even at high depth.
-6. If a field does not apply, return empty "" or [].
+Topic: ${topic}
+Depth Level: ${currentDepth} (${depthDesc})
+Question Format: ${questionType}
+Previous Question That Was Already Asked:
+"""
+${previousQuestion || '(This is the first question)'}
+"""
 
 ────────────────────────────────────────────
-OUTPUT JSON SCHEMA (STRICT):
+ABSOLUTE REQUIREMENTS (NON-NEGOTIABLE):
+
+1. Output ONLY valid JSON - no text, markdown, or code blocks before/after.
+2. This question MUST NOT ask the same thing as the previous one.
+3. This question MUST NOT paraphrase or rephrase the previous question.
+4. This question MUST introduce a COMPLETELY NEW angle, constraint, application, or scenario.
+5. Never ask about the same concept in the same way - even if phrased differently.
+6. If depth increases, add significantly more complexity, new edge cases, or new applications.
+7. Assume the learner correctly answered the previous question.
+8. For empty fields, use empty string "" or empty array [].
+
+STRICTLY AVOID THESE PATTERNS:
+❌ Same question with different wording
+❌ Slightly harder version of the same concept
+❌ The exact same scenario with different numbers
+❌ Same context with slightly different parameters
+❌ Asking "what if" on the same concept without new depth
+❌ Any question that feels like a continuation of the same idea
+
+STRONGLY PRIORITIZE THESE PATTERNS:
+✓ Different application of the concept
+✓ Opposite or contrasting scenario
+✓ Edge case or boundary condition not covered
+✓ Different angle or perspective on the topic
+✓ Higher-level synthesis combining multiple concepts
+✓ Real-world scenario different from previous
+✓ Inverse or reverse problem
+
+────────────────────────────────────────────
+OUTPUT SCHEMA (STRICT JSON ONLY):
 
 {
   "topic": "string",
   "current_depth": number,
   "question_type": "${questionType}",
-  "question": "string",
+  "question": "string - MUST BE NEW AND DIFFERENT",
   "options": [],
   "correct_answer": [],
   "explanation": "string",
@@ -87,7 +208,9 @@ ${questionTypeRules[questionType] || questionTypeRules.mcq}
 
 ────────────────────────────────────────────
 
-Generate ONE new question that is strictly deeper than the previous question and appropriate for depth ${currentDepth}.
+⚡ TASK: Generate ONE completely new question at depth ${currentDepth}.
+DO NOT repeat or paraphrase the previous question shown above.
+Create a question with a genuinely different focus, angle, or application.
 
 Output ONLY the JSON object, nothing else.`
 
@@ -340,6 +463,106 @@ app.post('/api/question', async (req, res) => {
 })
 
 /**
+ * Evaluate answer endpoint
+ */
+app.post('/api/evaluate', async (req, res) => {
+  try {
+    const { topic, questionType, question, expectedAnswer, userAnswer, confidence, model } = req.body
+
+    if (!topic || !questionType || !question || !expectedAnswer || userAnswer === undefined) {
+      return res.status(400).json({
+        error: 'Missing required fields: topic, questionType, question, expectedAnswer, userAnswer'
+      })
+    }
+
+    // Get available model
+    let selectedModel = model
+    if (!selectedModel) {
+      selectedModel = await getAvailableModel()
+    }
+
+    console.log(`Evaluating answer with model: ${selectedModel}`)
+    const prompt = buildEvaluationPrompt(topic, questionType, question, expectedAnswer, userAnswer, confidence)
+
+    // Call Ollama API
+    const ollamaResponse = await fetch(`${OLLAMA_BASE_URL}/api/generate`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: selectedModel,
+        prompt: prompt,
+        stream: false,
+        format: 'json',
+        options: {
+          temperature: 0.5, // Lower temperature for more consistent evaluation
+          top_p: 0.9,
+        }
+      }),
+    })
+
+    if (!ollamaResponse.ok) {
+      const errorText = await ollamaResponse.text().catch(() => '')
+      console.error('Ollama evaluation error:', errorText)
+      throw new Error(`Ollama API error: ${ollamaResponse.status}`)
+    }
+
+    const data = await ollamaResponse.json()
+
+    // Extract and clean response text
+    let responseText = data.response || ''
+    responseText = responseText.trim()
+    if (responseText.startsWith('```json')) {
+      responseText = responseText.replace(/```json\n?/g, '').replace(/```\n?/g, '')
+    } else if (responseText.startsWith('```')) {
+      responseText = responseText.replace(/```\n?/g, '')
+    }
+
+    // Parse JSON
+    let evaluationData
+    try {
+      evaluationData = JSON.parse(responseText)
+    } catch (parseError) {
+      console.error('Failed to parse evaluation response:', responseText)
+      // Return a fallback evaluation
+      evaluationData = {
+        is_correct: userAnswer.toLowerCase().includes(expectedAnswer.toLowerCase()),
+        score: 0.5,
+        feedback: 'Unable to evaluate with AI. Please review the expected answer.',
+        improvement_hint: 'Try to match the key concepts in the expected answer.'
+      }
+    }
+
+    // Ensure required fields
+    const evaluation = {
+      is_correct: evaluationData.is_correct !== false,
+      score: evaluationData.score || 0.5,
+      feedback: evaluationData.feedback || 'Answer evaluated.',
+      improvement_hint: evaluationData.improvement_hint || '',
+      confidence_alignment: evaluationData.confidence_alignment || ''
+    }
+
+    res.json(evaluation)
+
+  } catch (error) {
+    console.error('Error evaluating answer:', error)
+
+    // Return fallback evaluation
+    const { userAnswer, expectedAnswer } = req.body
+    const simpleMatch = userAnswer?.toLowerCase().includes(expectedAnswer?.toLowerCase())
+
+    res.status(200).json({
+      is_correct: simpleMatch || false,
+      score: simpleMatch ? 0.8 : 0.3,
+      feedback: 'Answer evaluation service temporarily unavailable. Using basic matching.',
+      improvement_hint: 'Try to match the key concepts more closely.',
+      error: error.message
+    })
+  }
+})
+
+/**
  * Check Ollama connection
  */
 app.get('/api/health', async (req, res) => {
@@ -471,4 +694,3 @@ app.listen(PORT, async () => {
     console.log(`   Make sure Ollama is running: ollama serve`)
   }
 })
-
