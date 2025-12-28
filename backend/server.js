@@ -45,7 +45,7 @@ const buildSocraticPrompt = (topic, currentDepth, questionType, previousQuestion
 
   let prompt = `You are a Socratic tutor generating questions for progressive learning.
 
-CRITICAL: Generate ONE question that is COMPLETELY DIFFERENT from the previous question.
+🚨 CRITICAL: Generate ONE question that is COMPLETELY DIFFERENT from the previous question. 🚨
 
 ────────────────────────────────────────────
 INPUT CONTEXT:
@@ -53,30 +53,39 @@ INPUT CONTEXT:
 Topic: ${topic}
 Depth Level: ${currentDepth} (${depthDesc})
 Question Format: ${questionType}
-Previous Question: ${previousQuestion || 'NONE - This is the first question'}
+Previous Question That Was Already Asked:
+"""
+${previousQuestion || '(This is the first question)'}
+"""
 
 ────────────────────────────────────────────
-MANDATORY RULES (MUST FOLLOW):
+ABSOLUTE REQUIREMENTS (NON-NEGOTIABLE):
 
-1. Output ONLY valid JSON - no text before or after.
-2. The new question MUST NOT be a repeat, paraphrase, or minor variation.
-3. The question MUST introduce a NEW angle, NEW constraint, or NEW scenario.
-4. Depth MUST increase compared to what came before.
-5. If depth increases, add more complexity, edge cases, or applications.
-6. Assume the learner correctly answered the previous question.
-7. For empty fields, use empty string "" or empty array [].
-8. NO REPETITION: Do not ask about the same concept in the same way.
+1. Output ONLY valid JSON - no text, markdown, or code blocks before/after.
+2. This question MUST NOT ask the same thing as the previous one.
+3. This question MUST NOT paraphrase or rephrase the previous question.
+4. This question MUST introduce a COMPLETELY NEW angle, constraint, application, or scenario.
+5. Never ask about the same concept in the same way - even if phrased differently.
+6. If depth increases, add significantly more complexity, new edge cases, or new applications.
+7. Assume the learner correctly answered the previous question.
+8. For empty fields, use empty string "" or empty array [].
 
-EXAMPLES OF REPETITION (NEVER DO THESE):
-- Same question with different wording
-- Slightly harder version of the same concept
-- The exact same scenario with different numbers
+STRICTLY AVOID THESE PATTERNS:
+❌ Same question with different wording
+❌ Slightly harder version of the same concept
+❌ The exact same scenario with different numbers
+❌ Same context with slightly different parameters
+❌ Asking "what if" on the same concept without new depth
+❌ Any question that feels like a continuation of the same idea
 
-EXAMPLES OF NEW/DEEPER:
-- Different application of the same concept
-- Edge case or constraint not covered before
-- Different angle or perspective
-- Higher-level synthesis or analysis
+STRONGLY PRIORITIZE THESE PATTERNS:
+✓ Different application of the concept
+✓ Opposite or contrasting scenario
+✓ Edge case or boundary condition not covered
+✓ Different angle or perspective on the topic
+✓ Higher-level synthesis combining multiple concepts
+✓ Real-world scenario different from previous
+✓ Inverse or reverse problem
 
 ────────────────────────────────────────────
 OUTPUT SCHEMA (STRICT JSON ONLY):
@@ -85,7 +94,7 @@ OUTPUT SCHEMA (STRICT JSON ONLY):
   "topic": "string",
   "current_depth": number,
   "question_type": "${questionType}",
-  "question": "string - MUST BE DIFFERENT FROM PREVIOUS",
+  "question": "string - MUST BE NEW AND DIFFERENT",
   "options": [],
   "correct_answer": [],
   "explanation": "string",
@@ -100,10 +109,11 @@ ${questionTypeRules[questionType] || questionTypeRules.mcq}
 
 ────────────────────────────────────────────
 
-NOW: Generate ONE completely new question at depth ${currentDepth} that is different from:
-"${previousQuestion || 'N/A'}"
+⚡ TASK: Generate ONE completely new question at depth ${currentDepth}.
+DO NOT repeat or paraphrase the previous question shown above.
+Create a question with a genuinely different focus, angle, or application.
 
-Output ONLY the JSON object, nothing else. No markdown, no code blocks.`
+Output ONLY the JSON object, nothing else.`
 
   return prompt
 }
