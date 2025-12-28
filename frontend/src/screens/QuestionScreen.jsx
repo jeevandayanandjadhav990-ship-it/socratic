@@ -54,6 +54,8 @@ export default function QuestionScreen({
   const [confidence, setConfidence] = useState(3)
   const [evidence, setEvidence] = useState('')
   const [isCorrect, setIsCorrect] = useState(null)
+  const [evaluation, setEvaluation] = useState(null)
+  const [isEvaluating, setIsEvaluating] = useState(false)
 
   if (!question) {
     return (
