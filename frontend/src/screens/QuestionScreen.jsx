@@ -282,26 +282,96 @@ export default function QuestionScreen({
               <motion.div
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
-                className="mt-6 p-4 rounded-lg glass border border-neon-blue"
+                className="mt-6 p-4 rounded-lg glass border border-neon-blue space-y-4"
               >
-                <div className="flex items-center gap-2 mb-2">
-                  <span className={`text-lg font-semibold ${
-                    isCorrect ? 'text-green-400' :
-                    ['critical_thinking', 'puzzle', 'evidence_based', 'clarification'].includes(question.question_type) ? 'text-neon-blue' :
-                    'text-red-400'
-                  }`}>
-                    {isCorrect ? '✓ Correct' :
-                     ['critical_thinking', 'puzzle', 'evidence_based', 'clarification'].includes(question.question_type) ? '📝 Explanation' :
-                     '✗ Incorrect'}
-                  </span>
+                {/* Score and Status */}
+                <div>
+                  <div className="flex items-center gap-2 mb-2">
+                    <span className={`text-lg font-semibold ${
+                      isCorrect ? 'text-green-400' :
+                      ['critical_thinking', 'puzzle', 'evidence_based', 'clarification'].includes(question.question_type) ? 'text-neon-blue' :
+                      'text-red-400'
+                    }`}>
+                      {isCorrect ? '✓ Correct' :
+                       ['critical_thinking', 'puzzle', 'evidence_based', 'clarification'].includes(question.question_type) ? '📝 Feedback' :
+                       '✗ Incorrect'}
+                    </span>
+                  </div>
+
+                  {/* Evaluation Score */}
+                  {evaluation && evaluation.score !== undefined && (
+                    <div className="mb-3">
+                      <div className="flex items-center justify-between mb-2">
+                        <span className="text-gray-400 text-sm">Evaluation Score:</span>
+                        <span className={`text-lg font-bold ${
+                          evaluation.score >= 0.9 ? 'text-green-400' :
+                          evaluation.score >= 0.7 ? 'text-neon-green' :
+                          evaluation.score >= 0.4 ? 'text-neon-purple' :
+                          'text-red-400'
+                        }`}>
+                          {Math.round(evaluation.score * 100)}%
+                        </span>
+                      </div>
+                      <div className="w-full bg-gray-700 rounded-full h-2">
+                        <motion.div
+                          initial={{ width: 0 }}
+                          animate={{ width: `${evaluation.score * 100}%` }}
+                          transition={{ duration: 0.8, ease: 'easeOut' }}
+                          className={`h-2 rounded-full ${
+                            evaluation.score >= 0.9 ? 'bg-green-400' :
+                            evaluation.score >= 0.7 ? 'bg-neon-green' :
+                            evaluation.score >= 0.4 ? 'bg-neon-purple' :
+                            'bg-red-400'
+                          }`}
+                        />
+                      </div>
+                    </div>
+                  )}
                 </div>
+
+                {/* Expected Answer */}
                 {question.correct_answer && question.correct_answer.length > 0 && (
-                  <p className="text-gray-300 mb-2">
-                    <strong>Expected Answer:</strong> {question.correct_answer.join(', ')}
-                  </p>
+                  <div>
+                    <p className="text-gray-300">
+                      <strong>Expected Answer:</strong> {question.correct_answer.join(', ')}
+                    </p>
+                  </div>
                 )}
+
+                {/* AI Feedback */}
+                {evaluation && evaluation.feedback && (
+                  <div className="bg-neon-blue/5 border border-neon-blue/30 rounded p-3">
+                    <p className="text-gray-200 text-sm">
+                      <strong>Feedback:</strong> {evaluation.feedback}
+                    </p>
+                  </div>
+                )}
+
+                {/* Improvement Hint */}
+                {evaluation && evaluation.improvement_hint && (
+                  <div className="bg-neon-purple/5 border border-neon-purple/30 rounded p-3">
+                    <p className="text-gray-300 text-sm">
+                      <strong>Tip:</strong> {evaluation.improvement_hint}
+                    </p>
+                  </div>
+                )}
+
+                {/* Confidence Alignment */}
+                {evaluation && evaluation.confidence_alignment && (
+                  <div className="bg-neon-green/5 border border-neon-green/30 rounded p-3">
+                    <p className="text-gray-300 text-sm">
+                      {evaluation.confidence_alignment}
+                    </p>
+                  </div>
+                )}
+
+                {/* Question Explanation */}
                 {question.explanation && (
-                  <p className="text-gray-400">{question.explanation}</p>
+                  <div>
+                    <p className="text-gray-400 text-sm">
+                      <strong>Learn More:</strong> {question.explanation}
+                    </p>
+                  </div>
                 )}
               </motion.div>
             )}
