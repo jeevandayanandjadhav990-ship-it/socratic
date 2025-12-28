@@ -4,11 +4,48 @@ import GlassCard from '../components/GlassCard'
 import AnimatedButton from '../components/AnimatedButton'
 import ConfidenceSlider from '../components/ConfidenceSlider'
 
-export default function QuestionScreen({ 
-  question, 
-  onAnswerSubmit, 
+// Helper function to normalize and compare answers
+const normalizeAnswer = (text) => {
+  return text
+    .toLowerCase()
+    .trim()
+    .replace(/[-_\s]+/g, ' ') // Normalize hyphens and underscores to spaces
+    .replace(/\s+/g, ' ')      // Normalize multiple spaces to single space
+    .replace(/[^\w\s]/g, '')   // Remove special characters except spaces
+    .trim()
+}
+
+// Check if user answer matches any correct answer (fuzzy matching)
+const isAnswerCorrect = (userAns, correctAnswers) => {
+  const normalizedUserAns = normalizeAnswer(userAns)
+
+  return correctAnswers.some(correctAns => {
+    const normalizedCorrectAns = normalizeAnswer(correctAns)
+
+    // Exact match after normalization
+    if (normalizedUserAns === normalizedCorrectAns) {
+      return true
+    }
+
+    // Check if user answer is a substring or contains all key words
+    const correctWords = normalizedCorrectAns.split(' ').filter(w => w.length > 0)
+    const userWords = new Set(normalizedUserAns.split(' ').filter(w => w.length > 0))
+
+    // If user provided at least 80% of the correct words
+    const matchedWords = correctWords.filter(w => userWords.has(w)).length
+    if (correctWords.length > 0 && (matchedWords / correctWords.length) >= 0.7) {
+      return true
+    }
+
+    return false
+  })
+}
+
+export default function QuestionScreen({
+  question,
+  onAnswerSubmit,
   onNext,
-  onBack 
+  onBack
 }) {
   const [selectedAnswers, setSelectedAnswers] = useState([])
   const [showAnswer, setShowAnswer] = useState(false)
