@@ -463,6 +463,106 @@ app.post('/api/question', async (req, res) => {
 })
 
 /**
+ * Evaluate answer endpoint
+ */
+app.post('/api/evaluate', async (req, res) => {
+  try {
+    const { topic, questionType, question, expectedAnswer, userAnswer, confidence, model } = req.body
+
+    if (!topic || !questionType || !question || !expectedAnswer || userAnswer === undefined) {
+      return res.status(400).json({
+        error: 'Missing required fields: topic, questionType, question, expectedAnswer, userAnswer'
+      })
+    }
+
+    // Get available model
+    let selectedModel = model
+    if (!selectedModel) {
+      selectedModel = await getAvailableModel()
+    }
+
+    console.log(`Evaluating answer with model: ${selectedModel}`)
+    const prompt = buildEvaluationPrompt(topic, questionType, question, expectedAnswer, userAnswer, confidence)
+
+    // Call Ollama API
+    const ollamaResponse = await fetch(`${OLLAMA_BASE_URL}/api/generate`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: selectedModel,
+        prompt: prompt,
+        stream: false,
+        format: 'json',
+        options: {
+          temperature: 0.5, // Lower temperature for more consistent evaluation
+          top_p: 0.9,
+        }
+      }),
+    })
+
+    if (!ollamaResponse.ok) {
+      const errorText = await ollamaResponse.text().catch(() => '')
+      console.error('Ollama evaluation error:', errorText)
+      throw new Error(`Ollama API error: ${ollamaResponse.status}`)
+    }
+
+    const data = await ollamaResponse.json()
+
+    // Extract and clean response text
+    let responseText = data.response || ''
+    responseText = responseText.trim()
+    if (responseText.startsWith('```json')) {
+      responseText = responseText.replace(/```json\n?/g, '').replace(/```\n?/g, '')
+    } else if (responseText.startsWith('```')) {
+      responseText = responseText.replace(/```\n?/g, '')
+    }
+
+    // Parse JSON
+    let evaluationData
+    try {
+      evaluationData = JSON.parse(responseText)
+    } catch (parseError) {
+      console.error('Failed to parse evaluation response:', responseText)
+      // Return a fallback evaluation
+      evaluationData = {
+        is_correct: userAnswer.toLowerCase().includes(expectedAnswer.toLowerCase()),
+        score: 0.5,
+        feedback: 'Unable to evaluate with AI. Please review the expected answer.',
+        improvement_hint: 'Try to match the key concepts in the expected answer.'
+      }
+    }
+
+    // Ensure required fields
+    const evaluation = {
+      is_correct: evaluationData.is_correct !== false,
+      score: evaluationData.score || 0.5,
+      feedback: evaluationData.feedback || 'Answer evaluated.',
+      improvement_hint: evaluationData.improvement_hint || '',
+      confidence_alignment: evaluationData.confidence_alignment || ''
+    }
+
+    res.json(evaluation)
+
+  } catch (error) {
+    console.error('Error evaluating answer:', error)
+
+    // Return fallback evaluation
+    const { userAnswer, expectedAnswer } = req.body
+    const simpleMatch = userAnswer?.toLowerCase().includes(expectedAnswer?.toLowerCase())
+
+    res.status(200).json({
+      is_correct: simpleMatch || false,
+      score: simpleMatch ? 0.8 : 0.3,
+      feedback: 'Answer evaluation service temporarily unavailable. Using basic matching.',
+      improvement_hint: 'Try to match the key concepts more closely.',
+      error: error.message
+    })
+  }
+})
+
+/**
  * Check Ollama connection
  */
 app.get('/api/health', async (req, res) => {
