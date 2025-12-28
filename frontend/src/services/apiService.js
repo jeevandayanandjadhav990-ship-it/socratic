@@ -122,3 +122,59 @@ export const getAvailableModels = async () => {
   }
 }
 
+/**
+ * Evaluate user's answer using semantic understanding
+ * @param {string} topic - The topic
+ * @param {string} questionType - Type of question
+ * @param {string} question - The question text
+ * @param {string} expectedAnswer - Expected answer
+ * @param {string} userAnswer - User's answer
+ * @param {number} confidence - User's confidence (1-5, optional)
+ * @param {string} model - Ollama model to use (optional)
+ * @returns {Promise<Object>} Evaluation result with score, feedback, etc
+ */
+export const evaluateAnswer = async (
+  topic,
+  questionType,
+  question,
+  expectedAnswer,
+  userAnswer,
+  confidence = null,
+  model = null
+) => {
+  try {
+    const response = await fetch(`${API_BASE_URL}/api/evaluate`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        topic,
+        questionType,
+        question,
+        expectedAnswer,
+        userAnswer,
+        confidence,
+        model
+      }),
+    })
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}))
+      throw new Error(errorData.error || `API error: ${response.status}`)
+    }
+
+    return await response.json()
+
+  } catch (error) {
+    console.error('Error evaluating answer:', error)
+    // Return fallback evaluation
+    return {
+      is_correct: false,
+      score: 0.5,
+      feedback: 'Could not evaluate answer. Please review the expected answer.',
+      improvement_hint: 'Try to match the key concepts in the expected answer.',
+      error: error.message
+    }
+  }
+}
