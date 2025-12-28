@@ -230,13 +230,21 @@ export default function QuestionScreen({
                 className="mt-6 p-4 rounded-lg glass border border-neon-blue"
               >
                 <div className="flex items-center gap-2 mb-2">
-                  <span className={`text-lg font-semibold ${isCorrect ? 'text-green-400' : 'text-red-400'}`}>
-                    {isCorrect ? '✓ Correct' : '✗ Incorrect'}
+                  <span className={`text-lg font-semibold ${
+                    isCorrect ? 'text-green-400' :
+                    ['critical_thinking', 'puzzle', 'evidence_based', 'clarification'].includes(question.question_type) ? 'text-neon-blue' :
+                    'text-red-400'
+                  }`}>
+                    {isCorrect ? '✓ Correct' :
+                     ['critical_thinking', 'puzzle', 'evidence_based', 'clarification'].includes(question.question_type) ? '📝 Explanation' :
+                     '✗ Incorrect'}
                   </span>
                 </div>
-                <p className="text-gray-300 mb-2">
-                  <strong>Correct Answer:</strong> {question.correct_answer.join(', ')}
-                </p>
+                {question.correct_answer && question.correct_answer.length > 0 && (
+                  <p className="text-gray-300 mb-2">
+                    <strong>Expected Answer:</strong> {question.correct_answer.join(', ')}
+                  </p>
+                )}
                 {question.explanation && (
                   <p className="text-gray-400">{question.explanation}</p>
                 )}
