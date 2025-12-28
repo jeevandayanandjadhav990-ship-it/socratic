@@ -14,6 +14,105 @@ app.use(cors())
 app.use(express.json())
 
 /**
+ * Builds the answer evaluation prompt for Ollama
+ */
+const buildEvaluationPrompt = (topic, questionType, question, expectedAnswer, userAnswer, confidence) => {
+  const confidenceLine = confidence ? `User_Confidence: ${confidence}` : ''
+
+  let prompt = `You are an intelligent answer evaluator for a Socratic learning system.
+
+Your task is to evaluate the user's answer fairly and accurately
+based on meaning, reasoning, and correctness — not exact wording.
+
+────────────────────────────────────────────
+INPUT CONTEXT
+
+Topic: ${topic}
+Question_Type: ${questionType}
+Question: ${question}
+
+Expected_Answer: ${expectedAnswer}
+User_Answer: ${userAnswer}
+${confidenceLine}
+
+────────────────────────────────────────────
+GENERAL EVALUATION RULES (MANDATORY)
+
+1. Focus on semantic meaning, not exact words.
+2. Accept synonyms, paraphrases, and alternate phrasing.
+3. Ignore grammar, spelling, and sentence structure mistakes.
+4. Allow partial correctness where appropriate.
+5. Be strict for factual errors.
+6. Be lenient for descriptive and reasoning-based answers.
+7. Output ONLY valid JSON.
+8. Do NOT include markdown or extra text.
+
+────────────────────────────────────────────
+QUESTION-TYPE SPECIFIC RULES
+
+• mcq:
+  - Correct only if selected option matches expected answer.
+
+• fill_in_the_blank:
+  - Accept equivalent words or phrases.
+  - Case-insensitive.
+  - Ignore extra spaces.
+  - Accept reasonable paraphrases.
+
+• multiple_answer:
+  - Full correct only if all correct options selected.
+  - Partial credit allowed.
+
+• puzzle:
+  - Evaluate correctness of reasoning and final outcome.
+  - Partial credit allowed.
+
+• confidence_based:
+  - Evaluate answer correctness.
+  - Compare confidence with correctness.
+
+• evidence_based:
+  - Evaluate if user provides valid supporting evidence.
+  - Reasoning is more important than conclusion.
+
+• critical_thinking:
+  - Evaluate depth of reasoning, not a single correct answer.
+  - Reward logical coherence and insight.
+
+• clarification:
+  - Check whether misconception is correctly resolved.
+
+────────────────────────────────────────────
+SCORING RULES
+
+Score between 0.0 and 1.0
+
+- 0.90–1.00 → Fully correct
+- 0.70–0.89 → Mostly correct
+- 0.40–0.69 → Partially correct
+- < 0.40 → Incorrect
+
+────────────────────────────────────────────
+OUTPUT FORMAT (STRICT JSON ONLY)
+
+{
+  "is_correct": true,
+  "score": 0.95,
+  "feedback": "Your answer is essentially correct. 'Object-Oriented Programming' and 'Object Oriented Programming' are equivalent.",
+  "improvement_hint": "For even more precision, you might mention that OOP is a programming paradigm, not just a term."
+}
+
+If confidence_based, add: "confidence_alignment": "Good - your confidence matches your accuracy"
+
+────────────────────────────────────────────
+
+Now evaluate the user's answer according to the rules above.
+Return ONLY the JSON object, nothing else.`
+
+  return prompt
+}
+
+/**
  * Builds the Socratic prompt for Ollama
  */
 const buildSocraticPrompt = (topic, currentDepth, questionType, previousQuestion) => {
