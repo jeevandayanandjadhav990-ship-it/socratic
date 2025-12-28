@@ -84,7 +84,8 @@ function App() {
     setScreen('question')
     setPreviousQuestion('') // Reset previous question for new topic
     setDifficultyLevel(0) // Start at beginner level
-    await loadQuestion(selectedTopic, 0, questionType)
+    setQuestionType('mcq') // Reset to default question type
+    await loadQuestion(selectedTopic, 0, 'mcq')
   }
 
   const handleBack = () => {
