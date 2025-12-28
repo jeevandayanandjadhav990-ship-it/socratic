@@ -6,6 +6,10 @@
   margin: 0;
   padding: 0;
   box-sizing: border-box;
+  direction: ltr;
+  text-orientation: mixed;
+  writing-mode: horizontal-tb;
+  transform-origin: center;
 }
 
 body {
@@ -17,6 +21,7 @@ body {
   background: #0a0a0f;
   color: #ffffff;
   overflow-x: hidden;
+  direction: ltr;
 }
 
 #root {
@@ -91,4 +96,3 @@ input[type="range"].slider::-moz-range-thumb {
 input[type="range"].slider::-moz-range-thumb:hover {
   transform: scale(1.2);
 }
-
